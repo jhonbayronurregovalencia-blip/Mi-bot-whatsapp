@@ -1,0 +1,39 @@
+const { default: makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys');
+const pino = require('pino');
+
+async function start() {
+    const { state, saveCreds } = await useMultiFileAuthState('./session');
+    const sock = makeWASocket({
+        logger: pino({level:'silent'}),
+        auth: state,
+        printQRInTerminal: false
+    });
+
+    // Si no hay sesión, pide código de 8 dígitos
+    if (!state.creds.registered) {
+        const num = process.env.PHONE_NUMBER;
+        if (!num) return console.log('ERROR: Falta PHONE_NUMBER en Railway');
+        setTimeout(async () => {
+            const code = await sock.requestPairingCode(num);
+            console.log('TU CODIGO DE 8 DIGITOS: ' + code);
+        }, 3000);
+    }
+
+    sock.ev.on('creds.update', saveCreds);
+
+    // Responde mensajes
+    sock.ev.on('messages.upsert', async ({messages}) => {
+        const msg = messages[0];
+        if (!msg.message || msg.key.fromMe) return;
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text;
+        const from = msg.key.remoteJid;
+
+        if (text?.toLowerCase() === 'hola') {
+            await sock.sendMessage(from, { text: 'Hola! Bot conectado en Railway ✅\nEscribe MENU para ver opciones' });
+        }
+        if (text?.toLowerCase() === 'menu') {
+            await sock.sendMessage(from, { text: '1. Precios\n2. Ubicación\n3. Horario' });
+        }
+    });
+}
+start();
